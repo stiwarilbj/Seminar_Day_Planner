@@ -1,30 +1,21 @@
 from __future__ import annotations
 
-import inspect
-from pathlib import Path
-
 from nicegui import events, ui
 
 from seminar_day_planner.database.engine import session_scope
 from seminar_day_planner.database.repository import list_seminars
-from seminar_day_planner.ingestion.parsers import (
-    parse_delimited_bytes,
-    parse_json_bytes,
-    parse_natural_language,
-    parse_spreadsheet_bytes,
-    parse_sqlite_table,
-)
+from seminar_day_planner.ingestion.parsers import parse_natural_language, parse_upload
 from seminar_day_planner.ingestion.service import confirm_import_batch, stage_import_batch
 from seminar_day_planner.types import ImportPreview
 from seminar_day_planner.ui.app import ApplicationContext
 from seminar_day_planner.ui.theme import require_staff, staff_shell
 
-DEMO_TEXT = """Maya Anderson, grade 12, maya@student.example.test, wants Robotics Lab, Film Scoring, then Climate Science
-Liam Baker, grade 11, liam@student.example.test, wants Local Journalism, Robotics Lab, then Sports Medicine
-Sophia Chen, grade 12, sophia@student.example.test, wants Sports Medicine, Climate Science, then Robotics Lab
-Mateo Diaz, grade 10, mateo@student.example.test, wants Intro to Architecture, Local Journalism, then Climate Science
-Olivia Evans, grade 11, olivia@student.example.test, wants Robotics Lab, Sports Medicine, then Film Scoring
-Ethan Foster, grade 10, ethan@student.example.test, wants Local Journalism, Intro to Architecture, then Robotics Lab"""
+TEXT_EXAMPLES = {
+    "student": "Maya Anderson, grade 12, maya@student.example.test, wants Robotics Lab, "
+    "then Film Scoring, then Climate Science",
+    "seminar": "Robotics Lab with Mr. Harris in Engineering 201, capacity 18, periods 1, 2, 3, 4",
+}
+TEMPLATES = {"student": "form_responses_template.csv", "seminar": "seminars_template.csv"}
 
 
 def register_imports_page(context: ApplicationContext) -> None:
@@ -36,8 +27,9 @@ def register_imports_page(context: ApplicationContext) -> None:
             known_seminars = [row["title"] for row in list_seminars(session, context.event_id)]
 
         state: dict[str, object] = {
-            "source": "text",
-            "target": "student",
+            "source": "files",
+            "target": "student" if known_seminars else "seminar",
+            "issues_only": False,
             "preview": None,
             "batch_id": None,
             "filename": None,
@@ -63,7 +55,8 @@ def register_imports_page(context: ApplicationContext) -> None:
                 f"Saved {count} rows" + (f" with {warnings} reviewed warnings." if warnings else "."),
                 type="positive",
             )
-            ui.navigate.to("/staff/overview")
+            saved_seminars = state["target"] == "seminar"
+            ui.navigate.to("/staff/imports" if saved_seminars else "/staff/builder")
 
         def actions() -> None:
             confirm = ui.button(
@@ -74,6 +67,7 @@ def register_imports_page(context: ApplicationContext) -> None:
             ui.button(
                 "Cancel import",
                 on_click=lambda: ui.navigate.to("/staff/overview"),
+                color=None,
             ).props("no-caps unelevated").classes("secondary-btn")
 
         def store_preview(preview: ImportPreview, filename: str | None = None) -> None:
@@ -92,15 +86,19 @@ def register_imports_page(context: ApplicationContext) -> None:
             if confirm is not None:
                 confirm.set_text(f"Confirm {preview.ready_count} rows")
                 confirm.set_enabled(preview.error_count == 0 and preview.ready_count > 0)
+            state["issues_only"] = False
+            render_steps.refresh()
             render_review.refresh()
             render_summary.refresh()
 
         def parse_text_action() -> None:
             try:
-                text_control = state.get("text_input")
-                text_value = getattr(text_control, "value", "")
+                text = str(getattr(state.get("text_input"), "value", "") or "")
+                if not text.strip():
+                    ui.notify("Type or paste at least one line first.", type="warning")
+                    return
                 preview = parse_natural_language(
-                    str(text_value or ""),
+                    text,
                     state["target"],
                     known_seminars if state["target"] == "student" else None,
                 )
@@ -109,48 +107,13 @@ def register_imports_page(context: ApplicationContext) -> None:
                 ui.notify(str(error), type="negative", multi_line=True)
 
         async def handle_upload(event: events.UploadEventArguments) -> None:
-            file_object = getattr(event, "file", None)
-            filename = getattr(file_object, "name", None) or getattr(event, "name", "upload")
-            if file_object is not None:
-                content = file_object.read()
-                if inspect.isawaitable(content):
-                    content = await content
-            else:
-                content_stream = event.content
-                content = content_stream.read()
-            suffix = Path(filename).suffix.casefold()
+            filename = event.file.name
             try:
-                if suffix in {".csv", ".tsv", ".txt"}:
-                    preview = parse_delimited_bytes(
-                        content,
-                        state["target"],
-                        known_seminars if state["target"] == "student" else None,
-                    )
-                elif suffix in {".xlsx", ".xlsm"}:
-                    preview = parse_spreadsheet_bytes(
-                        content,
-                        state["target"],
-                        known_seminars if state["target"] == "student" else None,
-                    )
-                elif suffix == ".json":
-                    preview = parse_json_bytes(
-                        content,
-                        state["target"],
-                        known_seminars if state["target"] == "student" else None,
-                    )
-                elif suffix in {".db", ".sqlite", ".sqlite3"}:
-                    upload_path = context.settings.upload_root / Path(filename).name
-                    upload_path.write_bytes(content)
-                    preview = parse_sqlite_table(
-                        upload_path,
-                        state["target"],
-                        known_seminars=known_seminars if state["target"] == "student" else None,
-                    )
-                else:
-                    raise ValueError("Use CSV, Excel, JSON, or SQLite files.")
+                content = await event.file.read()
+                preview = parse_upload(filename, content, state["target"], known_seminars)
                 store_preview(preview, filename)
             except Exception as error:
-                ui.notify(str(error), type="negative", multi_line=True)
+                ui.notify(str(error), type="negative", multi_line=True, timeout=10000)
 
         def select_source(source: str) -> None:
             state["source"] = source
@@ -160,17 +123,35 @@ def register_imports_page(context: ApplicationContext) -> None:
             state["target"] = value
             state["preview"] = None
             state["batch_id"] = None
+            state["filename"] = None
             confirm = controls.get("confirm")
             if confirm is not None:
                 confirm.set_text("Confirm rows")
                 confirm.set_enabled(False)
             render_source.refresh()
+            render_steps.refresh()
             render_review.refresh()
             render_summary.refresh()
+
+        def show_issues_only(value: bool) -> None:
+            state["issues_only"] = value
+            render_review.refresh()
+
+        @ui.refreshable
+        def render_steps() -> None:
+            current = 2 if state["preview"] else 1
+            with ui.row().classes("step-row no-wrap"):
+                for index, label in enumerate(("Upload", "Review", "Confirm"), start=1):
+                    with ui.row().classes("step active" if index == current else "step"):
+                        ui.label(str(index)).classes("step-number")
+                        ui.label(label)
+                    if index < 3:
+                        ui.element("span").classes("step-line")
 
         @ui.refreshable
         def render_source() -> None:
             source = str(state["source"])
+            target = str(state["target"])
             with ui.column().classes("open-surface section-pad gap-4"):
                 with ui.row().classes("w-full justify-between items-center gap-4 flex-wrap"):
                     ui.label("Import source").classes("section-title")
@@ -179,9 +160,13 @@ def register_imports_page(context: ApplicationContext) -> None:
                         value=state["target"],
                         on_change=lambda event: select_target(event.value),
                     ).props("no-caps unelevated")
+                if target == "student" and not known_seminars:
+                    with ui.row().classes("validation-message !text-[13px]"):
+                        ui.icon("warning_amber", size="18px")
+                        ui.label("Import seminars first. Student choices are matched to them.")
                 with ui.row().classes("source-switcher no-wrap"):
                     sources = (
-                        ("files", "CSV or Excel", "table_view"),
+                        ("files", "CSV, ZIP, Excel", "table_view"),
                         ("json", "JSON", "data_object"),
                         ("sqlite", "SQLite", "database"),
                         ("text", "Paste text", "description"),
@@ -191,14 +176,17 @@ def register_imports_page(context: ApplicationContext) -> None:
                             label,
                             icon=icon,
                             on_click=lambda key=key: select_source(key),
+                            color=None,
                         ).props("no-caps unelevated").classes(
                             "source-button" + (" selected" if source == key else "")
                         )
                 if source == "text":
-                    ui.label("Paste natural-language data. Use one record per line.").classes(
+                    ui.label(f"One record per line. Example: {TEXT_EXAMPLES[target]}").classes(
                         "section-copy"
                     )
-                    text_input = ui.textarea(value=DEMO_TEXT).props(
+                    text_input = ui.textarea(
+                        value=TEXT_EXAMPLES[target] if context.settings.demo else ""
+                    ).props(
                         "outlined rows=7 aria-label='Natural-language import text'"
                     ).classes("w-full")
                     state["text_input"] = text_input
@@ -209,27 +197,43 @@ def register_imports_page(context: ApplicationContext) -> None:
                         ui.button(
                             "Choose another source",
                             on_click=lambda: select_source("files"),
+                            color=None,
                         ).props("no-caps unelevated").classes("secondary-btn")
                 else:
                     accepted = {
-                        "files": ".csv,.tsv,.xlsx,.xlsm",
+                        "files": ".csv,.zip,.tsv,.xlsx,.xlsm",
                         "json": ".json",
                         "sqlite": ".db,.sqlite,.sqlite3",
-                    }.get(source, ".csv,.xlsx,.json,.db")
+                    }.get(source, ".csv")
                     ui.upload(
-                        label="Choose a local data file",
+                        label=f"Upload your {target}s file",
                         on_upload=handle_upload,
                         auto_upload=True,
                         max_file_size=10_000_000,
+                        on_rejected=lambda: ui.notify(
+                            "That file type or size is not supported here (10 MB limit).",
+                            type="negative",
+                        ),
                     ).props(f"accept='{accepted}' flat bordered").classes("w-full")
                     source_copy = {
-                        "files": "Google Forms CSV, general CSV, TSV, and Excel are supported.",
+                        "files": (
+                            "Upload the file Google Forms downloads (.csv or .csv.zip) exactly as is."
+                            if target == "student"
+                            else "Upload your filled-in seminars template, as CSV or Excel."
+                        ),
                         "json": "Use a list of objects or a students or seminars array.",
-                        "sqlite": "The first user table is read in read-only mode. No SQL is executed from the file.",
+                        "sqlite": "Reads the students or seminars table, or the first table in the file.",
                     }
-                    ui.label(source_copy.get(source, "Choose a supported file.")).classes(
-                        "section-copy"
-                    )
+                    ui.label(source_copy[source]).classes("section-copy")
+                    if source == "files":
+                        ui.button(
+                            f"Download {target}s template",
+                            icon="download",
+                            on_click=lambda: ui.download.file(
+                                context.settings.project_root / "templates" / TEMPLATES[target]
+                            ),
+                            color=None,
+                        ).props("no-caps unelevated").classes("secondary-btn self-start")
 
         @ui.refreshable
         def render_review() -> None:
@@ -249,25 +253,43 @@ def register_imports_page(context: ApplicationContext) -> None:
                             ).classes("section-copy")
                         else:
                             ui.label("Parse or upload data to begin review.").classes("section-copy")
-                    ui.checkbox("Issues only").classes("text-[12px]")
+                    if isinstance(preview, ImportPreview):
+                        ui.checkbox(
+                            "Issues only",
+                            value=bool(state["issues_only"]),
+                            on_change=lambda event: show_issues_only(event.value),
+                        ).classes("text-[12px]")
                 if not isinstance(preview, ImportPreview):
                     with ui.column().classes("w-full items-center py-12 gap-2"):
                         ui.icon("table_rows", size="34px").classes("text-[#9aabc2]")
                         ui.label("No rows to review yet.").classes("section-copy")
                     return
 
+                shown = [
+                    row for row in preview.rows if row.messages or not state["issues_only"]
+                ]
+                row_column = {"name": "row", "label": "Row", "field": "row", "align": "left"}
+                note_column = {
+                    "name": "messages",
+                    "label": "Review note",
+                    "field": "messages",
+                    "align": "left",
+                    "style": "min-width: 230px",
+                }
                 if state["target"] == "student":
                     columns = [
+                        row_column,
                         {"name": "status", "label": "Status", "field": "status", "align": "left"},
                         {"name": "full_name", "label": "Student", "field": "full_name", "align": "left"},
+                        note_column,
                         {"name": "email", "label": "Email", "field": "email", "align": "left"},
                         {"name": "grade", "label": "Grade", "field": "grade", "align": "left"},
                         {"name": "choice_1", "label": "Choice 1", "field": "choice_1", "align": "left"},
                         {"name": "choice_2", "label": "Choice 2", "field": "choice_2", "align": "left"},
-                        {"name": "messages", "label": "Review note", "field": "messages", "align": "left"},
+                        {"name": "choice_3", "label": "Choice 3", "field": "choice_3", "align": "left"},
                     ]
                     rows = []
-                    for row in preview.rows:
+                    for row in shown:
                         data = row.normalized_data
                         preferences = data.get("preferences", [])
                         rows.append(
@@ -279,18 +301,20 @@ def register_imports_page(context: ApplicationContext) -> None:
                                 "grade": data.get("grade", ""),
                                 "choice_1": preferences[0] if preferences else "",
                                 "choice_2": preferences[1] if len(preferences) > 1 else "",
+                                "choice_3": preferences[2] if len(preferences) > 2 else "",
                                 "messages": " ".join(row.messages),
                             }
                         )
                 else:
                     columns = [
+                        row_column,
                         {"name": "status", "label": "Status", "field": "status", "align": "left"},
                         {"name": "title", "label": "Seminar", "field": "title", "align": "left"},
+                        note_column,
                         {"name": "presenter", "label": "Presenter", "field": "presenter", "align": "left"},
                         {"name": "room", "label": "Room", "field": "room", "align": "left"},
                         {"name": "capacity", "label": "Capacity", "field": "capacity", "align": "left"},
                         {"name": "periods", "label": "Periods", "field": "periods", "align": "left"},
-                        {"name": "messages", "label": "Review note", "field": "messages", "align": "left"},
                     ]
                     rows = [
                         {
@@ -305,14 +329,14 @@ def register_imports_page(context: ApplicationContext) -> None:
                             ),
                             "messages": " ".join(row.messages),
                         }
-                        for row in preview.rows
+                        for row in shown
                     ]
                 ui.table(
                     columns=columns,
                     rows=rows,
                     row_key="row",
                     pagination={"rowsPerPage": 25},
-                ).props("flat bordered separator='cell'").classes("data-table")
+                ).props("flat bordered wrap-cells separator='cell'").classes("data-table")
 
         @ui.refreshable
         def render_summary() -> None:
@@ -321,14 +345,16 @@ def register_imports_page(context: ApplicationContext) -> None:
                 with ui.column().classes("summary-block"):
                     ui.label("Import check").classes("section-title")
                 with ui.column().classes("summary-block"):
-                    ui.label("Detected source").classes("summary-label")
+                    ui.label("File").classes("summary-label")
                     with ui.row().classes("summary-line"):
                         ui.icon("description", size="22px")
                         ui.label(
-                            (state.get("filename") or str(state["source"]).replace("_", " ")).title()
-                        )
+                            str(state["filename"] or "Nothing uploaded yet")
+                            if state["source"] != "text"
+                            else "Pasted text"
+                        ).classes("break-all")
                 with ui.column().classes("summary-block"):
-                    ui.label("Will create").classes("summary-label")
+                    ui.label("Ready to save").classes("summary-label")
                     ready = preview.ready_count if isinstance(preview, ImportPreview) else 0
                     with ui.row().classes("summary-line"):
                         ui.icon("groups", size="22px").classes("text-[#0864e8]")
@@ -338,7 +364,7 @@ def register_imports_page(context: ApplicationContext) -> None:
                 if isinstance(preview, ImportPreview) and preview.field_mappings:
                     with ui.column().classes("summary-block"):
                         ui.label("Matched fields").classes("summary-label")
-                        for source, target in list(preview.field_mappings.items())[:7]:
+                        for source, target in list(preview.field_mappings.items())[:12]:
                             with ui.row().classes("summary-line w-full"):
                                 ui.label(source).classes("truncate max-w-[105px]")
                                 ui.icon("arrow_forward", size="14px").classes("text-[#9aabc2]")
@@ -356,31 +382,26 @@ def register_imports_page(context: ApplicationContext) -> None:
                         ui.icon("warning_amber", size="19px").classes("status-warning")
                         ui.label(f"{warnings} warnings")
                 with ui.column().classes("summary-block"):
-                    ui.label("Duplicate handling").classes("summary-label")
-                    ui.label("If a student with the same email exists").classes("section-copy")
-                    ui.select(["Update matching emails"], value="Update matching emails").props(
-                        "outlined dense"
-                    ).classes("w-full")
+                    ui.label("Importing again").classes("summary-label")
+                    ui.label(
+                        "A student with the same email, or a seminar with the same title, "
+                        "is updated instead of added twice."
+                    ).classes("section-copy")
                 with ui.column().classes("summary-block !border-b-0"):
                     with ui.row().classes("summary-line"):
                         ui.icon("info_outline", size="18px")
                         ui.label("Nothing is saved until you confirm.")
 
         with staff_shell(
+            context,
             "imports",
             "Bring in your data",
             "Import students or seminars, check what we found, then save it.",
             actions,
         ):
-            with ui.row().classes("step-row no-wrap"):
-                for index, label in enumerate(("Source", "Match fields", "Review", "Save"), start=1):
-                    with ui.row().classes("step active" if index == 3 else "step"):
-                        ui.label(str(index)).classes("step-number")
-                        ui.label(label)
-                    if index < 4:
-                        ui.element("span").classes("step-line")
+            render_steps()
             with ui.element("div").classes("import-layout"):
-                with ui.column().classes("gap-4 min-w-0"):
+                with ui.column().classes("w-full gap-4 min-w-0"):
                     render_source()
                     render_review()
                 render_summary()

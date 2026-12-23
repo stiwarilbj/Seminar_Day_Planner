@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+TOTAL_PERIODS = 4
+
 
 class StudentImportRow(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
@@ -49,8 +51,8 @@ class SeminarImportRow(BaseModel):
     @field_validator("periods")
     @classmethod
     def periods_must_be_unique_and_positive(cls, value: list[int]) -> list[int]:
-        if any(period < 1 for period in value):
-            raise ValueError("Periods start at 1.")
+        if any(not 1 <= period <= TOTAL_PERIODS for period in value):
+            raise ValueError(f"Periods must be between 1 and {TOTAL_PERIODS}.")
         return sorted(set(value))
 
 
@@ -58,7 +60,7 @@ class EventConfiguration(BaseModel):
     name: str = "Seminar Day"
     school_name: str = "Dover-Sherborn High School"
     event_date: date | None = None
-    total_blocks: int = 4
+    total_blocks: int = TOTAL_PERIODS
     seminars_per_student: int = 3
     preference_count: int = 6
     lunch_enabled: bool = True

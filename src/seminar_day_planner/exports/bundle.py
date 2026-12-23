@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import unicodedata
 import zipfile
 from collections import defaultdict
 from dataclasses import dataclass
@@ -36,8 +37,23 @@ def safe_filename(value: str, fallback: str = "schedule") -> str:
     return safe[:100] or fallback
 
 
+# The built-in PDF fonts only cover Latin-1, so use the closest plain letter for the rest.
+PDF_REPLACEMENTS = str.maketrans(
+    {"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-", "…": "...", "•": "-",
+     "Ł": "L", "ł": "l", "Đ": "D", "đ": "d", "ı": "i", "Œ": "OE", "œ": "oe"}
+)
+
+
 def pdf_text(value: object) -> str:
-    return str(value).encode("latin-1", errors="replace").decode("latin-1")
+    text = ""
+    for character in str(value).translate(PDF_REPLACEMENTS):
+        try:
+            character.encode("latin-1")
+        except UnicodeEncodeError:
+            decomposed = unicodedata.normalize("NFKD", character)
+            character = decomposed.encode("ascii", errors="ignore").decode() or "?"
+        text += character
+    return text
 
 
 def _new_pdf(title: str, subtitle: str = "") -> FPDF:
@@ -164,7 +180,7 @@ def export_schedule_bundle(
             master_records.append(record)
 
         attendance_pdf_count = 0
-        for (period, _session_id), rows in sorted(attendance_rows.items()):
+        for (period, session_id), rows in sorted(attendance_rows.items()):
             session_row = rows[0].seminar_session
             seminar = session_row.seminar
             period_root = attendance_root / f"period_{period}"
@@ -186,7 +202,10 @@ def export_schedule_bundle(
                     new_x="LMARGIN",
                     new_y="NEXT",
                 )
-            pdf.output(str(period_root / f"{safe_filename(seminar.title)}.pdf"))
+            attendance_path = period_root / f"{safe_filename(seminar.title)}.pdf"
+            if attendance_path.exists():
+                attendance_path = attendance_path.with_stem(f"{attendance_path.stem}_{session_id}")
+            pdf.output(str(attendance_path))
             attendance_pdf_count += 1
 
         master_frame = pd.DataFrame(master_records).sort_values("student")

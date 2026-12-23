@@ -9,7 +9,11 @@ from seminar_day_planner.database.repository import (
     schedule_rows,
 )
 from seminar_day_planner.ingestion.parsers import parse_scheduling_rule
-from seminar_day_planner.scheduling.solver import generate_and_persist_schedule
+from seminar_day_planner.scheduling.solver import (
+    generate_and_persist_schedule,
+    load_scheduling_problem,
+    preflight_schedule,
+)
 from seminar_day_planner.types import SchedulingConfiguration
 from seminar_day_planner.ui.app import ApplicationContext
 from seminar_day_planner.ui.theme import (
@@ -29,7 +33,11 @@ def register_builder_page(context: ApplicationContext) -> None:
         with session_scope(context.engine) as session:
             counts = event_counts(session, context.event_id)
             latest = latest_schedule_run(session, context.event_id)
-            sample = schedule_rows(session, latest.id, limit=8) if latest else []
+            schedule = schedule_rows(session, latest.id) if latest else []
+            preflight = preflight_schedule(
+                load_scheduling_problem(session, context.event_id),
+                SchedulingConfiguration(event_id=context.event_id),
+            )
 
         parsed_settings: dict[str, bool] = {
             "balance_lunch": True,
@@ -42,7 +50,12 @@ def register_builder_page(context: ApplicationContext) -> None:
             button = controls["generate"]
             button.set_enabled(False)
             button.props(add="loading")
-            ui.notify("Building a fair schedule. This can take a moment.", type="ongoing")
+            progress = ui.notification(
+                "Building the schedule. This takes seconds for a small school and up to a "
+                "minute for a large one.",
+                type="ongoing",
+                timeout=None,
+            )
             try:
                 max_value = controls["maximum"].value
                 configuration = SchedulingConfiguration(
@@ -65,10 +78,12 @@ def register_builder_page(context: ApplicationContext) -> None:
                     configuration,
                 )
             except Exception as error:
+                progress.dismiss()
                 ui.notify(str(error), type="negative", multi_line=True)
                 button.props(remove="loading")
                 button.set_enabled(True)
                 return
+            progress.dismiss()
             button.props(remove="loading")
             button.set_enabled(True)
             if result.status in {"optimal", "feasible"}:
@@ -79,17 +94,13 @@ def register_builder_page(context: ApplicationContext) -> None:
                 ui.notify(message, type="negative", multi_line=True, timeout=10000)
 
         def actions() -> None:
-            ui.button(
-                "Save draft",
-                icon="save",
-                on_click=lambda: ui.notify("The current rules are saved in this browser."),
-            ).props("no-caps unelevated").classes("secondary-btn")
             generate = ui.button(
                 "Generate schedule", icon="play_arrow", on_click=generate_schedule
             ).props("no-caps unelevated").classes("primary-btn")
             controls["generate"] = generate
 
         with staff_shell(
+            context,
             "builder",
             "Build the seminar schedule",
             "Check your data, set the rules, and make a fair schedule.",
@@ -112,10 +123,10 @@ def register_builder_page(context: ApplicationContext) -> None:
                                 value="Balanced in periods 2 and 3",
                             ).props("outlined").classes("w-full")
                         with ui.column().classes("gap-1"):
-                            labeled_field("Maximum seminar size")
-                            maximum = ui.number(value=24, min=1, max=500).props(
-                                "outlined"
-                            ).classes("w-full")
+                            labeled_field("Maximum seminar size (optional)")
+                            maximum = ui.number(
+                                placeholder="Blank uses each capacity", min=1, max=500
+                            ).props("outlined clearable").classes("w-full")
                             controls["maximum"] = maximum
                         with ui.column().classes("gap-1"):
                             labeled_field("Priority order")
@@ -123,10 +134,10 @@ def register_builder_page(context: ApplicationContext) -> None:
                                 ["1st choice, 2nd, 3rd, 4th, 5th, 6th"],
                                 value="1st choice, 2nd, 3rd, 4th, 5th, 6th",
                             ).props("outlined").classes("w-full")
-                    with ui.column().classes("gap-1"):
-                        labeled_field("Natural-language rule (optional)")
+                    with ui.column().classes("w-full gap-1"):
+                        labeled_field("Extra rule (optional)")
                         rule_input = ui.textarea(
-                            value="Try to give seniors their first choice and keep lunch groups balanced."
+                            placeholder="Example: prioritize seniors and earlier submissions"
                         ).props("outlined rows=3").classes("w-full")
                         rule_status = ui.label("").classes("section-copy")
 
@@ -154,28 +165,26 @@ def register_builder_page(context: ApplicationContext) -> None:
                     )
                     satisfaction_bar(latest.satisfaction if latest else None)
                     ui.separator().classes("bg-[#cddff5]")
-                    ui.label("Capacity warnings").classes("field-label")
-                    with ui.row().classes("w-full items-center gap-2"):
-                        has_capacity_issue = counts["seminars"] == 0 or counts["sessions"] == 0
-                        ui.icon(
-                            "warning" if has_capacity_issue else "check_circle", size="18px"
-                        ).classes("status-warning" if has_capacity_issue else "status-ok")
-                        ui.label(
-                            "Seminar setup needs attention"
-                            if has_capacity_issue
-                            else "No setup conflicts found"
-                        ).classes("text-[12px]")
-                        ui.link("View details", "/staff/seminars").classes(
-                            "ml-auto text-[12px] text-[#0756c9]"
+                    ui.label("Setup check").classes("field-label")
+                    problems = preflight.errors + preflight.warnings
+                    for problem in problems[:5] or ["Ready to generate. No conflicts found."]:
+                        with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                            ui.icon(
+                                "warning" if problems else "check_circle", size="18px"
+                            ).classes("status-warning" if problems else "status-ok")
+                            ui.label(problem).classes("text-[12px]")
+                    if len(problems) > 5:
+                        ui.label(f"And {len(problems) - 5} more.").classes("section-copy")
+                    if problems:
+                        ui.link("Open seminars", "/staff/seminars").classes(
+                            "text-[12px] text-[#0756c9]"
                         )
                     ui.separator().classes("bg-[#cddff5]")
                     ui.label("Action checklist").classes("field-label")
                     checklist = (
-                        (True, "Periods and lunch are configured"),
-                        (counts["seminars"] > 0, "All seminars have capacities"),
-                        (latest is not None, "Run the schedule to review results"),
-                        (latest is not None, "Review warnings and adjust if needed"),
-                        (latest is not None, "Export schedules and attendance lists"),
+                        (counts["students"] > 0, "Student choices are imported"),
+                        (preflight.is_ready, "Rooms, presenters, and seats fit"),
+                        (latest is not None, "Schedule generated. Export it from Results"),
                     )
                     for ready, label in checklist:
                         with ui.row().classes("items-center gap-2"):
@@ -188,9 +197,9 @@ def register_builder_page(context: ApplicationContext) -> None:
             with ui.column().classes("open-surface overflow-hidden gap-0"):
                 with ui.row().classes("table-header"):
                     with ui.row().classes("items-center gap-3"):
-                        ui.label("Sample schedule").classes("section-title")
+                        ui.label("Latest schedule").classes("section-title")
                         ui.label(
-                            f"Showing {len(sample)} of {counts['students']} students"
+                            f"{len(schedule)} students"
                         ).classes("section-copy")
                     search = ui.input(placeholder="Filter students").props(
                         "outlined dense clearable debounce=250"
@@ -203,10 +212,10 @@ def register_builder_page(context: ApplicationContext) -> None:
                     {"name": "period_3", "label": "Period 3", "field": "period_3", "align": "left"},
                     {"name": "period_4", "label": "Period 4", "field": "period_4", "align": "left"},
                 ]
-                if sample:
+                if schedule:
                     table = ui.table(
                         columns=columns,
-                        rows=sample,
+                        rows=schedule,
                         row_key="student_id",
                         pagination={"rowsPerPage": 8},
                     ).props("flat bordered separator='cell'").classes("data-table")

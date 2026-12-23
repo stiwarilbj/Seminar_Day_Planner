@@ -10,6 +10,8 @@ from seminar_day_planner.types import StudentImportRow
 from seminar_day_planner.ui.app import ApplicationContext
 from seminar_day_planner.ui.theme import apply_theme, brand, labeled_field
 
+CHOICE_COUNT = 6
+
 
 def register_submit_page(context: ApplicationContext) -> None:
     @ui.page("/")
@@ -37,6 +39,16 @@ def register_submit_page(context: ApplicationContext) -> None:
                 "text-[13px] text-[#0756c9] font-semibold no-underline"
             )
 
+        if len(seminar_rows) < CHOICE_COUNT:
+            with ui.element("main").classes("login-page"):
+                with ui.column().classes("surface login-card"):
+                    ui.label("The form is not open yet").classes("page-title !text-[26px]")
+                    ui.label(
+                        "Check back soon. Staff: this form opens once at least "
+                        f"{CHOICE_COUNT} seminars are imported."
+                    ).classes("page-subtitle !mt-0")
+            return
+
         with ui.element("main").classes("student-page student-layout"):
             with ui.column().classes("student-main"):
                 with ui.column().classes("gap-1"):
@@ -54,8 +66,13 @@ def register_submit_page(context: ApplicationContext) -> None:
                                     "outlined autocomplete='name'"
                                 ).props(add="dense").classes("w-full")
                             with ui.column().classes("gap-1"):
-                                labeled_field("School email (required)")
-                                email = ui.input(placeholder="you@school.org").props(
+                                domain = context.settings.allowed_email_domain
+                                labeled_field(
+                                    f"School email ending in @{domain} (required)"
+                                    if domain
+                                    else "School email (required)"
+                                )
+                                email = ui.input(placeholder=f"you@{domain or 'school.org'}").props(
                                     "outlined type='email' autocomplete='email'"
                                 ).props(add="dense").classes("w-full")
                             with ui.column().classes("gap-1"):
@@ -71,7 +88,7 @@ def register_submit_page(context: ApplicationContext) -> None:
                                 "Rank six different seminars using the dropdowns. Use the arrows to reorder."
                             ).classes("section-copy")
                         choice_selects = []
-                        for index in range(6):
+                        for index in range(CHOICE_COUNT):
                             with ui.row().classes("choice-row"):
                                 ui.icon("drag_indicator", size="19px").classes("text-[#627491]")
                                 ui.label(str(index + 1)).classes("choice-number")
@@ -97,10 +114,12 @@ def register_submit_page(context: ApplicationContext) -> None:
                                 ui.button(
                                     icon="keyboard_arrow_up",
                                     on_click=lambda index=index: move_choice(index, -1),
+                                    color=None,
                                 ).props("flat dense aria-label='Move choice up'").classes("move-btn")
                                 ui.button(
                                     icon="keyboard_arrow_down",
                                     on_click=lambda index=index: move_choice(index, 1),
+                                    color=None,
                                 ).props("flat dense aria-label='Move choice down'").classes("move-btn")
                         duplicate_error = ui.row().classes("validation-message")
                         with duplicate_error:
@@ -136,7 +155,7 @@ def register_submit_page(context: ApplicationContext) -> None:
                                     control.set_value(None)
                                 validate_form()
 
-                            ui.button("Clear form", on_click=clear_form).props(
+                            ui.button("Clear form", on_click=clear_form, color=None).props(
                                 "no-caps unelevated"
                             ).classes("secondary-btn")
                         with ui.row().classes("items-center gap-2"):
@@ -160,7 +179,7 @@ def register_submit_page(context: ApplicationContext) -> None:
                         str(name.value or "").strip()
                         and email_valid
                         and grade.value in {9, 10, 11, 12}
-                        and len(selected) == 6
+                        and len(selected) == CHOICE_COUNT
                         and not duplicate
                         and confirmation.value
                     )
@@ -203,7 +222,7 @@ def register_submit_page(context: ApplicationContext) -> None:
                 steps = (
                     ("menu_book", "Pick six sessions", "Choose six different seminars and rank them from 1st to 6th."),
                     ("balance", "We balance choices and space", "We look at everyone’s choices and class sizes to build the fairest schedule possible."),
-                    ("calendar_month", "Staff shares your final schedule", "You’ll see your Seminar Day schedule before the event so you know where to be."),
+                    ("calendar_month", "Staff share your final schedule", "You’ll see your Seminar Day schedule before the event so you know where to be."),
                 )
                 for number, (icon, title, copy) in enumerate(steps, start=1):
                     with ui.row().classes("how-step no-wrap"):
@@ -213,9 +232,10 @@ def register_submit_page(context: ApplicationContext) -> None:
                             ui.label(title).classes("how-title")
                             ui.label(copy).classes("how-copy")
                 with ui.column().classes("gap-4 pt-5"):
-                    with ui.row().classes("summary-line"):
-                        ui.icon("event", size="18px")
-                        ui.label("Responses close Friday at 3:00 PM")
+                    if context.settings.responses_close:
+                        with ui.row().classes("summary-line"):
+                            ui.icon("event", size="18px")
+                            ui.label(f"Responses close {context.settings.responses_close}")
                     with ui.row().classes("summary-line"):
                         ui.icon("help_outline", size="18px")
                         ui.label("Questions? Ask the Seminar Day team.")

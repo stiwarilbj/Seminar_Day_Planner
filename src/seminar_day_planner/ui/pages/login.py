@@ -39,7 +39,8 @@ def register_login_page(context: ApplicationContext) -> None:
 
                 def sign_in() -> None:
                     if secrets.compare_digest(
-                        str(password.value or ""), context.settings.staff_password
+                        str(password.value or "").encode(),
+                        context.settings.staff_password.encode(),
                     ):
                         app.storage.user["authenticated"] = True
                         ui.navigate.to("/staff/overview")

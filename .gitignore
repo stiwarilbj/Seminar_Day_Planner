@@ -1,8 +1,10 @@
 .DS_Store
 .env
+.nicegui/
 .pytest_cache/
 .ruff_cache/
 .venv/
+build/
 __pycache__/
 *.egg-info/
 htmlcov/
