@@ -269,12 +269,19 @@ def register_imports_page(context: ApplicationContext) -> None:
                     row for row in preview.rows if row.messages or not state["issues_only"]
                 ]
                 row_column = {"name": "row", "label": "Row", "field": "row", "align": "left"}
+                note_column = {
+                    "name": "messages",
+                    "label": "Review note",
+                    "field": "messages",
+                    "align": "left",
+                    "style": "min-width: 230px",
+                }
                 if state["target"] == "student":
                     columns = [
                         row_column,
                         {"name": "status", "label": "Status", "field": "status", "align": "left"},
                         {"name": "full_name", "label": "Student", "field": "full_name", "align": "left"},
-                        {"name": "messages", "label": "Review note", "field": "messages", "align": "left"},
+                        note_column,
                         {"name": "email", "label": "Email", "field": "email", "align": "left"},
                         {"name": "grade", "label": "Grade", "field": "grade", "align": "left"},
                         {"name": "choice_1", "label": "Choice 1", "field": "choice_1", "align": "left"},
@@ -303,7 +310,7 @@ def register_imports_page(context: ApplicationContext) -> None:
                         row_column,
                         {"name": "status", "label": "Status", "field": "status", "align": "left"},
                         {"name": "title", "label": "Seminar", "field": "title", "align": "left"},
-                        {"name": "messages", "label": "Review note", "field": "messages", "align": "left"},
+                        note_column,
                         {"name": "presenter", "label": "Presenter", "field": "presenter", "align": "left"},
                         {"name": "room", "label": "Room", "field": "room", "align": "left"},
                         {"name": "capacity", "label": "Capacity", "field": "capacity", "align": "left"},

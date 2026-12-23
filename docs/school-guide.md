@@ -48,8 +48,10 @@ Responses are saved straight into the planner, so there is no file to upload.
 
 Everything is saved in `runtime/database/seminar_day.db`. Git ignores it, along with `.env` and your exports.
 
-- **Back up**: stop the app and copy that file.
-- **Start over**: stop the app and delete the files in `runtime/database/` that start with `seminar_day.db`.
+Stop the app first, then work with **all** the files in that folder whose names start with `seminar_day.db`. There can be up to three.
+
+- **Back up**: copy them.
+- **Start over**: delete them.
 
 Older versions loaded the demo into this same file. If you see fictional students, start over.
 
