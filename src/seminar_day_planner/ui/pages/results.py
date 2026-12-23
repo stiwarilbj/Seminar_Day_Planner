@@ -54,6 +54,7 @@ def register_results_page(context: ApplicationContext) -> None:
                 "Back to builder",
                 icon="arrow_back",
                 on_click=lambda: ui.navigate.to("/staff/builder"),
+                color=None,
             ).props("no-caps unelevated").classes("secondary-btn")
             export = ui.button(
                 "Export schedule ZIP", icon="download", on_click=export_results
@@ -62,6 +63,7 @@ def register_results_page(context: ApplicationContext) -> None:
             controls["export"] = export
 
         with staff_shell(
+            context,
             "results",
             "Schedule results",
             "Review the latest run, check fairness, and download every schedule.",

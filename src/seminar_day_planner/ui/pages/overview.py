@@ -27,6 +27,7 @@ def register_overview_page(context: ApplicationContext) -> None:
                 "Open student form",
                 icon="open_in_new",
                 on_click=lambda: ui.navigate.to("/submit", new_tab=True),
+                color=None,
             ).props("no-caps unelevated").classes("secondary-btn")
             ui.button(
                 "Build schedule",
@@ -35,6 +36,7 @@ def register_overview_page(context: ApplicationContext) -> None:
             ).props("no-caps unelevated").classes("primary-btn")
 
         with staff_shell(
+            context,
             "overview",
             "Seminar Day at a glance",
             "See what is ready and what still needs attention.",
@@ -82,6 +84,7 @@ def register_overview_page(context: ApplicationContext) -> None:
                             ui.button(
                                 icon="arrow_forward",
                                 on_click=lambda route=route: ui.navigate.to(route),
+                                color=None,
                             ).props("flat round dense aria-label='Open section'").classes(
                                 "text-[#0864e8]"
                             )
@@ -115,6 +118,7 @@ def register_overview_page(context: ApplicationContext) -> None:
                             "Review results",
                             icon="bar_chart",
                             on_click=lambda: ui.navigate.to("/staff/results"),
+                            color=None,
                         ).props("no-caps unelevated").classes("secondary-btn w-full")
                     else:
                         ui.label("No schedule has been generated yet.").classes("section-copy")

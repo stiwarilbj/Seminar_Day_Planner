@@ -5,6 +5,8 @@ from contextlib import contextmanager
 
 from nicegui import app, ui
 
+from seminar_day_planner.ui.app import ApplicationContext
+
 THEME_CSS = """
 :root {
   --blue-25: #f6faff;
@@ -50,13 +52,13 @@ body { margin: 0; }
 }
 .nav-item .q-btn__content { justify-content: flex-start; gap: 12px; }
 .nav-item .q-icon { color: #5d7291; font-size: 22px; }
-.nav-item:hover { background: var(--blue-100); }
-.nav-item.active { color: #fff; background: var(--blue-600); }
+.nav-item.q-btn:hover { background: var(--blue-100); }
+.nav-item.active.q-btn { color: #fff; background: var(--blue-600); }
 .nav-item.active .q-icon { color: #fff; }
 .sidebar-footer { margin-top: auto; width: 100%; padding: 18px 10px 0; border-top: 1px solid var(--blue-200); }
 .school-name { font-size: 13px; line-height: 1.35; font-weight: 700; }
 .staff-profile { margin-top: 18px; gap: 10px; align-items: center; }
-.profile-avatar { background: #d9eafb; color: #365372; }
+.profile-avatar { font-family: inherit; background: #d9eafb; color: #365372; }
 .profile-name { font-size: 12px; font-weight: 650; }
 .profile-role { font-size: 11px; color: var(--muted); }
 
@@ -77,7 +79,7 @@ body { margin: 0; }
 .page-content > * { min-width: 0; max-width: 100%; }
 
 .surface { background: var(--surface); border: 1px solid var(--blue-200); border-radius: 12px; box-shadow: var(--shadow); }
-.open-surface { min-width: 0; max-width: 100%; background: var(--surface); border: 1px solid var(--blue-200); border-radius: 10px; }
+.open-surface { width: 100%; min-width: 0; max-width: 100%; background: var(--surface); border: 1px solid var(--blue-200); border-radius: 10px; }
 .section-pad { padding: 18px; }
 .section-title { font-size: 16px; font-weight: 750; letter-spacing: -0.01em; }
 .section-copy { color: var(--muted); font-size: 12px; line-height: 1.45; }
@@ -144,11 +146,12 @@ body { margin: 0; }
 .step.active { color: var(--navy-950); font-weight: 700; }
 .step.active .step-number { color: #fff; background: var(--blue-600); border-color: var(--blue-600); }
 .step-line { height: 1px; flex: 1; max-width: 150px; background: var(--blue-200); }
-.source-switcher { width: 100%; gap: 8px; }
+.source-switcher { width: 100%; gap: 8px; align-items: stretch; }
+.source-button .q-btn__content { flex-wrap: nowrap; }
 .source-button.q-btn { flex: 1; min-height: 43px; color: var(--navy-950); background: #fff; border: 1px solid var(--blue-200); text-transform: none; }
-.source-button.selected { color: var(--blue-700); border-color: var(--blue-600); background: var(--blue-25); }
+.source-button.selected.q-btn { color: var(--blue-700); border-color: var(--blue-600); background: var(--blue-25); }
 .summary-rail { background: #fff; border: 1px solid var(--blue-200); border-radius: 10px; overflow: hidden; align-self: stretch; }
-.summary-block { padding: 18px; gap: 11px; border-bottom: 1px solid var(--blue-200); }
+.summary-block { width: 100%; padding: 18px; gap: 11px; border-bottom: 1px solid var(--blue-200); }
 .summary-label { font-size: 13px; font-weight: 750; }
 .summary-line { gap: 9px; align-items: center; font-size: 12px; color: var(--navy-700); }
 
@@ -193,6 +196,8 @@ body { margin: 0; }
   .step-row { justify-content: flex-start; overflow-x: auto; padding-inline: 0; }
 }
 @media (max-width: 560px) {
+  .source-switcher { flex-wrap: wrap !important; }
+  .source-button.q-btn { flex: 1 1 calc(50% - 8px); }
   .public-header { height: 58px; padding-inline: 14px; }
   .brand-name { font-size: 17px; }
   .page-header { flex-direction: column; }
@@ -240,7 +245,7 @@ def brand(compact: bool = False) -> None:
 
 
 def _mobile_navigation() -> None:
-    with ui.button(icon="menu").props(
+    with ui.button(icon="menu", color=None).props(
         "flat round aria-label='Open navigation'"
     ).classes("mobile-menu quiet-btn"):
         with ui.menu().props("anchor='bottom left' self='top left'"):
@@ -250,6 +255,7 @@ def _mobile_navigation() -> None:
 
 @contextmanager
 def staff_shell(
+    context: ApplicationContext,
     active: str,
     title: str,
     subtitle: str,
@@ -257,6 +263,7 @@ def staff_shell(
 ) -> Iterator[None]:
     apply_theme(title)
     ui.query(".nicegui-content").classes("p-0")
+    school_name, demo = context.settings.school_name, context.settings.demo
     with ui.row().classes("app-shell"):
         with ui.column().classes("planner-sidebar"):
             brand()
@@ -267,17 +274,21 @@ def staff_shell(
                         label,
                         icon=icon,
                         on_click=lambda route=route: ui.navigate.to(route),
+                        color=None,
                     ).props("flat no-caps").classes(classes)
             with ui.column().classes("sidebar-footer"):
-                ui.label("Dover-Sherborn\nHigh School").classes("school-name whitespace-pre-line")
+                ui.label(school_name).classes("school-name")
+                if demo:
+                    ui.label("Demo: fictional data, reset at every start").classes("profile-role")
                 with ui.row().classes("staff-profile"):
-                    ui.avatar("MC", size="38px").classes("profile-avatar")
+                    ui.avatar("SD", size="38px", color=None).classes("profile-avatar")
                     with ui.column().classes("gap-0"):
                         ui.label("Seminar Day team").classes("profile-name")
                         ui.label("Staff workspace").classes("profile-role")
                     ui.button(
                         icon="logout",
                         on_click=lambda: _logout(),
+                        color=None,
                     ).props("flat round dense aria-label='Sign out'").classes("ml-auto text-slate-500")
         with ui.column().classes("planner-main"):
             with ui.row().classes("page-header"):
@@ -309,19 +320,32 @@ def labeled_field(label: str) -> None:
     ui.label(label).classes("field-label")
 
 
-def metric_item(icon: str, value: str, label: str, success_icon: bool = False) -> None:
-    with ui.row().classes("metric-item items-center gap-3"):
+def metric_item(
+    icon: str, value: str, label: str, success_icon: bool = False, ready: bool = True
+) -> None:
+    with ui.row().classes("metric-item items-center gap-3 no-wrap"):
         ui.icon(icon).classes("metric-icon" + (" success" if success_icon else ""))
         with ui.column().classes("gap-0"):
             ui.label(value).classes("metric-value")
             ui.label(label).classes("metric-label")
-        ui.icon("check_circle", size="16px").classes("metric-check")
+        if ready:
+            ui.icon("check_circle", size="16px").classes("metric-check")
 
 
 def metric_strip(student_count: int, seminar_count: int, period_count: int = 4) -> None:
     with ui.row().classes("surface metric-strip no-wrap"):
-        metric_item("groups", f"{student_count} students", "All preferences imported")
-        metric_item("menu_book", f"{seminar_count} seminars", "All capacities set")
+        metric_item(
+            "groups",
+            f"{student_count} students",
+            "Preferences saved" if student_count else "Import responses next",
+            ready=student_count > 0,
+        )
+        metric_item(
+            "menu_book",
+            f"{seminar_count} seminars",
+            "Capacities set" if seminar_count else "Import seminars first",
+            ready=seminar_count > 0,
+        )
         metric_item("schedule", f"{period_count} periods", "Periods configured")
         metric_item("restaurant", "Lunch enabled", "Lunch pattern set", success_icon=True)
 

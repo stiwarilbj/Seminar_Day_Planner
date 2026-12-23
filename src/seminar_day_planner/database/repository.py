@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from seminar_day_planner.database.models import (
@@ -65,14 +64,23 @@ def upsert_seminar(
     session: Session,
     event_id: int,
     row: SeminarImportRow,
+    seminar_id: int | None = None,
 ) -> Seminar:
+    """Save a seminar. Pass seminar_id to edit (and possibly rename) an existing one."""
     seminar = session.scalar(
         select(Seminar).where(
             Seminar.event_id == event_id,
             func.lower(Seminar.title) == row.title.casefold(),
         )
     )
-    if seminar is None:
+    if seminar_id is not None:
+        if seminar is not None and seminar.id != seminar_id:
+            raise ValueError(f"Another seminar is already named '{row.title}'.")
+        seminar = session.get(Seminar, seminar_id)
+        if seminar is None:
+            raise LookupError(f"Seminar {seminar_id} does not exist.")
+        seminar.title = row.title
+    elif seminar is None:
         seminar = Seminar(event_id=event_id, title=row.title)
         session.add(seminar)
 
@@ -92,8 +100,14 @@ def upsert_seminar(
 
     existing = {item.block_id: item for item in seminar.sessions}
     requested_block_ids = {blocks_by_position[p].id for p in requested_periods}
-    for block_id, session_row in list(existing.items()):
-        if block_id not in requested_block_ids:
+    removed = [item for block_id, item in existing.items() if block_id not in requested_block_ids]
+    if removed:
+        # A saved schedule that uses a removed session is no longer valid, so it goes too.
+        outdated_runs = select(Assignment.run_id).where(
+            Assignment.seminar_session_id.in_([item.id for item in removed])
+        )
+        session.execute(delete(ScheduleRun).where(ScheduleRun.id.in_(outdated_runs)))
+        for session_row in removed:
             session.delete(session_row)
     for period in requested_periods:
         block = blocks_by_position[period]
@@ -104,6 +118,14 @@ def upsert_seminar(
         session_row.capacity = row.capacity
     session.flush()
     return seminar
+
+
+def remove_seminar(session: Session, seminar_id: int) -> None:
+    """Hide a seminar from the form and from new schedules. Importing it again restores it."""
+    seminar = session.get(Seminar, seminar_id)
+    if seminar is None:
+        raise LookupError(f"Seminar {seminar_id} does not exist.")
+    seminar.active = False
 
 
 def upsert_student(
@@ -168,7 +190,7 @@ def event_counts(session: Session, event_id: int) -> dict[str, int]:
         "sessions": session.scalar(
             select(func.count(SeminarSession.id))
             .join(Seminar)
-            .where(Seminar.event_id == event_id)
+            .where(Seminar.event_id == event_id, Seminar.active.is_(True))
         )
         or 0,
     }
@@ -196,9 +218,13 @@ def list_seminars(session: Session, event_id: int) -> list[dict[str, Any]]:
 
 
 def latest_schedule_run(session: Session, event_id: int) -> ScheduleRun | None:
+    """Return the newest usable schedule. Failed attempts never hide a good one."""
     return session.scalar(
         select(ScheduleRun)
-        .where(ScheduleRun.event_id == event_id)
+        .where(
+            ScheduleRun.event_id == event_id,
+            ScheduleRun.status.in_(("optimal", "feasible")),
+        )
         .order_by(ScheduleRun.created_at.desc(), ScheduleRun.id.desc())
     )
 
@@ -237,14 +263,3 @@ def schedule_rows(
         row[f"period_{assignment.block.position}"] = activity
     rows = sorted(by_student.values(), key=lambda item: item["student"].casefold())
     return rows[:limit] if limit is not None else rows
-
-
-def delete_all_event_data(session: Session, event_id: int) -> None:
-    for model in (ScheduleRun, Student, Seminar):
-        items: Iterable[Any] = session.scalars(
-            select(model).where(model.event_id == event_id)
-        ).all()
-        for item in items:
-            session.delete(item)
-    session.flush()
-

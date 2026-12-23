@@ -1,9 +1,15 @@
 from __future__ import annotations
 
 from nicegui import ui
+from pydantic import ValidationError
 
 from seminar_day_planner.database.engine import session_scope
-from seminar_day_planner.database.repository import list_seminars, upsert_seminar
+from seminar_day_planner.database.repository import (
+    latest_schedule_run,
+    list_seminars,
+    remove_seminar,
+    upsert_seminar,
+)
 from seminar_day_planner.types import SeminarImportRow
 from seminar_day_planner.ui.app import ApplicationContext
 from seminar_day_planner.ui.theme import labeled_field, require_staff, staff_shell
@@ -16,6 +22,8 @@ def register_seminars_page(context: ApplicationContext) -> None:
             return
         with session_scope(context.engine) as session:
             seminar_rows = list_seminars(session, context.event_id)
+            has_schedule = latest_schedule_run(session, context.event_id) is not None
+        rebuild_note = " Generate the schedule again to use this change." if has_schedule else ""
 
         selected: dict[str, dict | None] = {"row": None}
 
@@ -55,24 +63,68 @@ def register_seminars_page(context: ApplicationContext) -> None:
                         periods=[int(item) for item in (periods_input.value or [])],
                         description=str(description_input.value or ""),
                     )
+                    editing = selected["row"]
                     with session_scope(context.engine) as session:
-                        upsert_seminar(session, context.event_id, row)
+                        upsert_seminar(
+                            session,
+                            context.event_id,
+                            row,
+                            seminar_id=editing["id"] if editing else None,
+                        )
+                except ValidationError as error:
+                    problems = (f"{item['loc'][0]}: {item['msg']}" for item in error.errors())
+                    dialog_error.set_text(" ".join(problems))
+                    dialog_error.set_visibility(True)
+                    return
                 except Exception as error:
                     dialog_error.set_text(str(error))
                     dialog_error.set_visibility(True)
                     return
                 seminar_dialog.close()
-                ui.notify("Seminar saved.", type="positive")
-                ui.navigate.to("/staff/seminars")
+                ui.notify("Seminar saved." + rebuild_note, type="positive")
+                ui.timer(1.2, lambda: ui.navigate.to("/staff/seminars"), once=True)
 
             with ui.row().classes("w-full justify-end gap-2"):
-                ui.button("Cancel", on_click=seminar_dialog.close).props("no-caps flat").classes("quiet-btn")
+                ui.button("Cancel", on_click=seminar_dialog.close, color=None).props("no-caps flat").classes("quiet-btn")
                 ui.button("Save seminar", icon="save", on_click=save_seminar).props(
                     "no-caps unelevated"
                 ).classes("primary-btn")
 
+        def remove_selected() -> None:
+            row = selected["row"]
+            if row is None:
+                return
+            with session_scope(context.engine) as session:
+                remove_seminar(session, row["id"])
+            remove_dialog.close()
+            ui.notify(f"Removed {row['title']}." + rebuild_note, type="positive")
+            ui.timer(1.2, lambda: ui.navigate.to("/staff/seminars"), once=True)
+
+        with ui.dialog() as remove_dialog, ui.card().classes("w-[420px] max-w-[94vw] p-5 gap-4"):
+            remove_title = ui.label("").classes("section-title !text-[19px]")
+            ui.label(
+                "It leaves the student form and new schedules. Import it again to bring it back."
+            ).classes("section-copy")
+            with ui.row().classes("w-full justify-end gap-2"):
+                ui.button("Cancel", on_click=remove_dialog.close, color=None).props(
+                    "no-caps flat"
+                ).classes("quiet-btn")
+                ui.button("Remove seminar", icon="delete", on_click=remove_selected).props(
+                    "no-caps unelevated"
+                ).classes("primary-btn")
+
+        def open_remove() -> None:
+            row = selected["row"]
+            if row is None:
+                ui.notify("Select a seminar row first.", type="warning")
+                return
+            remove_title.set_text(f"Remove {row['title']}?")
+            remove_dialog.open()
+
         def open_add() -> None:
             selected["row"] = None
+            table.selected.clear()
+            table.update()
             dialog_title.set_text("Add seminar")
             title_input.set_value("")
             presenter_input.set_value("")
@@ -99,7 +151,10 @@ def register_seminars_page(context: ApplicationContext) -> None:
             seminar_dialog.open()
 
         def actions() -> None:
-            ui.button("Edit selected", icon="edit", on_click=open_edit).props(
+            ui.button("Remove selected", icon="delete", on_click=open_remove, color=None).props(
+                "no-caps unelevated"
+            ).classes("secondary-btn")
+            ui.button("Edit selected", icon="edit", on_click=open_edit, color=None).props(
                 "no-caps unelevated"
             ).classes("secondary-btn")
             ui.button("Add seminar", icon="add", on_click=open_add).props(
@@ -107,6 +162,7 @@ def register_seminars_page(context: ApplicationContext) -> None:
             ).classes("primary-btn")
 
         with staff_shell(
+            context,
             "seminars",
             "Seminars",
             "Set presenters, rooms, capacity, and the periods each session is offered.",
@@ -117,7 +173,7 @@ def register_seminars_page(context: ApplicationContext) -> None:
                     with ui.column().classes("gap-0"):
                         ui.label("Seminar offerings").classes("section-title")
                         ui.label(f"{len(seminar_rows)} active seminars").classes("section-copy")
-                    ui.input(placeholder="Search seminars").props(
+                    search = ui.input(placeholder="Search seminars").props(
                         "outlined dense clearable debounce=250"
                     ).classes("w-[240px] max-w-full")
                 columns = [
@@ -136,14 +192,9 @@ def register_seminars_page(context: ApplicationContext) -> None:
                     rows=table_rows,
                     row_key="id",
                     selection="single",
+                    on_select=lambda event: selected.update(
+                        row=event.selection[0] if event.selection else None
+                    ),
                     pagination={"rowsPerPage": 25},
                 ).props("flat bordered separator='cell'").classes("data-table")
-                table.on(
-                    "selection",
-                    lambda event: selected.update(
-                        row=(event.args.get("rows") or [None])[0]
-                        if isinstance(event.args, dict)
-                        else None
-                    ),
-                )
-
+                table.bind_filter_from(search, "value")

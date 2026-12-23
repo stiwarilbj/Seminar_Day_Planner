@@ -9,6 +9,10 @@ src/seminar_day_planner/
 ├── scheduling/  Capacity checks, CP-SAT model, persistence, and validation
 ├── exports/     Student PDFs, attendance PDFs, spreadsheets, and ZIP files
 └── ui/          NiceGUI routes, pages, components, and the shared theme
+
+demo/            Fictional files used by --demo, and the demo walkthrough
+templates/       Blank files for schools to fill in
+runtime/         Database and exports. Ignored by Git
 ```
 
 ## Data flow
@@ -30,7 +34,19 @@ The objective works in priority layers. It first protects the number of students
 
 ## SQL and local safety
 
-SQLite foreign keys are enabled for every connection. The app also enables WAL mode and a busy timeout for smoother use on a local network. Versioned scripts live in `sql/migrations`. The database file, uploaded files, and exports are ignored by Git.
+SQLite foreign keys are enabled for every connection. The app also enables WAL mode and a busy timeout for smoother use on a local network. Versioned scripts live in `sql/migrations`. The database file and exports are ignored by Git. Uploaded files are read in memory and not kept.
+
+`--demo` uses its own `demo.db` and export folder and rebuilds them at every start, so it never touches real data. It loads `demo/*.csv` through the normal import code.
+
+Removing a period from a seminar also deletes saved schedules that used that session, because they are no longer valid.
 
 The student route is public on the configured host. Staff routes use one password from `.env`. This is intentionally a simple school tool, not an internet-scale identity system.
 
+
+## Tests
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest
+ruff check .
+```
