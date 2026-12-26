@@ -38,6 +38,12 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: failures-chromium
+          path: website/test-results
+          if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'
         with:
@@ -82,6 +88,12 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps firefox webkit
       - run: npx playwright test --project firefox --project webkit
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: failures-other-browsers
+          path: website/test-results
+          if-no-files-found: ignore
 
   publish:
     name: Publish to GitHub Pages

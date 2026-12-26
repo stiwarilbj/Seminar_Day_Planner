@@ -211,11 +211,14 @@ export function buildExport(db: PlannerDatabase, run: ScheduleRun): ExportBundle
 
   const attending = activities.filter((item): item is SeminarActivity => item.seminar !== null);
   const sessions = [...groupBy(attending, (item) => `${item.period} ${item.seminar.id}`).values()];
+  // Compared in lowercase, because Windows and macOS ignore capital letters in file names.
+  const usedPaths = new Set<string>();
   for (const items of sessions) {
     const { period, seminar } = items[0] as SeminarActivity;
-    const base = `attendance/period_${period}/${safeFilename(seminar.title)}`;
-    const path = files[`${base}.pdf`] ? `${base}_${seminar.id}.pdf` : `${base}.pdf`;
-    files[path] = attendancePdf(items);
+    let path = `attendance/period_${period}/${safeFilename(seminar.title)}`;
+    while (usedPaths.has(path.toLowerCase())) path += `_${seminar.id}`;
+    usedPaths.add(path.toLowerCase());
+    files[`${path}.pdf`] = attendancePdf(items);
   }
 
   const master = masterTable(students);

@@ -65,6 +65,21 @@ test("two seminars with similar titles keep separate attendance lists", async ()
   expect(lists).toContain("attendance/period_1/Robotics_Lab_2.pdf");
 });
 
+// The spare name for one seminar can be the usual name of another. Try it in both orders.
+test.each([
+  [2, 3],
+  [3, 2],
+])("no attendance list replaces another: seminars %i and %i", async (id, otherId) => {
+  const { bundle, files } = await exportSmall((db) => {
+    saveSeminar(db, seminar({ title: "robotics/lab", presenter: "Ms. P", room: "R" }), id);
+    const title = `Robotics Lab ${id}`;
+    saveSeminar(db, seminar({ title, presenter: "Ms. Q", room: "Q" }), otherId);
+  });
+  // Windows and macOS treat names that differ only in capital letters as the same file.
+  const lists = Object.keys(files).filter((name) => name.startsWith("attendance/"));
+  expect(new Set(lists.map((name) => name.toLowerCase())).size).toBe(bundle.attendanceCount);
+});
+
 test("a formula typed as a name is exported as plain text", async () => {
   const name = '=HYPERLINK("https://example.test","Click")';
   const { files } = await exportSmall((db) => {

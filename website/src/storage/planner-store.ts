@@ -179,10 +179,7 @@ export class PlannerStore {
   /** Erase the open planner and the copy saved on this computer. */
   async deleteEverything(): Promise<void> {
     if (this.phase === "saved") await this.#claimTab();
-    if (this.phase === "saved" || this.isSavedOnDevice) {
-      await this.#saving;
-      await this.#device.remove();
-    }
+    if (this.phase === "saved" || this.isSavedOnDevice) await this.#eraseFromDevice();
     this.#letGo();
     await this.start();
   }
@@ -239,9 +236,7 @@ export class PlannerStore {
 
   async stopSavingOnDevice(): Promise<void> {
     const planner = this.#open;
-    await this.#saving;
-    await this.#device.remove();
-    this.saveState = "off";
+    await this.#eraseFromDevice();
     planner.deviceRevision = 0;
     planner.revision += 1; // The only copy is in this tab again, so closing it needs a warning.
     this.#freeTab();
@@ -254,7 +249,8 @@ export class PlannerStore {
     this.saveState = "saving";
     this.#notify();
     this.#saving = this.#saving.then(async () => {
-      if (this.#planner !== planner) return;
+      const isStopped = () => this.#planner !== planner || !this.isSavedOnDevice;
+      if (isStopped()) return;
       const { revision } = planner;
       let state: SaveState = "saved";
       if (planner.deviceRevision < revision || revision === 0) {
@@ -265,7 +261,7 @@ export class PlannerStore {
           state = "failed";
         }
       }
-      if (planner.revision !== revision || this.#planner !== planner) return;
+      if (planner.revision !== revision || isStopped()) return;
       this.saveState = state;
       this.#notify();
     });
@@ -286,6 +282,21 @@ export class PlannerStore {
   }
 
   // Internals
+
+  /** Erase the saved copy once any running save is done, so that no save can write it back. */
+  async #eraseFromDevice(): Promise<void> {
+    this.saveState = "off";
+    const erasing = this.#saving.then(() => this.#device.remove());
+    this.#saving = erasing.catch(() => undefined);
+    try {
+      await erasing;
+    } catch (error) {
+      // The copy is still there, so keep it up to date.
+      if (this.#planner) await this.save();
+      else this.#freeTab();
+      throw error;
+    }
+  }
 
   async #unseal(sealed: Uint8Array, password: string): Promise<void> {
     const { vault, contents } = await Vault.open(sealed, password);

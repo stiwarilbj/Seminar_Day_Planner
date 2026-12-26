@@ -59,3 +59,21 @@ test("a keyboard is enough to move around", async ({ page }) => {
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Open student form" })).toBeFocused();
 });
+
+// If the focus moved later, it would leave a box that someone had already started to type in.
+test("a new page takes the focus as soon as it is drawn", async ({ page }) => {
+  await openDemo(page);
+  const isFocused = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        new MutationObserver((_, observer) => {
+          const heading = document.querySelector("h1");
+          if (heading?.textContent !== "Build the seminar schedule") return;
+          observer.disconnect();
+          resolve(document.activeElement === heading);
+        }).observe(document.body, { childList: true, subtree: true, characterData: true });
+        location.hash = "#/staff/builder";
+      }),
+  );
+  expect(isFocused).toBe(true);
+});

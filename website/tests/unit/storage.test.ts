@@ -169,6 +169,37 @@ describe("the planner store", () => {
     expect(store.hasUnsavedWork).toBe(true);
   });
 
+  test.each(["stopSavingOnDevice", "deleteEverything"] as const)(
+    "a change made during %s does not write the copy back",
+    async (erase) => {
+      await store.create(DETAILS, PASSWORD, true);
+      addSeminar("Robotics Lab"); // Its save is still running when the erasing starts.
+      vi.mocked(device.remove).mockImplementationOnce(async () => {
+        addSeminar("Film Scoring");
+        saved = null;
+      });
+      const erasing = store[erase]();
+      addSeminar("Mock Trial");
+      await erasing;
+      await new Promise((resolve) => setTimeout(resolve, 200)); // Time for a stray save to finish.
+      expect(saved).toBeNull();
+      expect(store.saveState).toBe("off");
+    },
+  );
+
+  test("keeps saving when the copy cannot be erased", async () => {
+    await store.create(DETAILS, PASSWORD, true);
+    vi.mocked(device.remove).mockRejectedValueOnce(new Error("Blocked"));
+    const erasing = store.stopSavingOnDevice();
+    addSeminar("Robotics Lab");
+    await expect(erasing).rejects.toThrow("Blocked");
+    expect(store.saveState).toBe("saved");
+    expect(store.hasUnsavedWork).toBe(false);
+    store = await reload();
+    await store.signIn(PASSWORD);
+    expect(getCounts(store.db).seminars).toBe(1);
+  });
+
   test("restores a backup file", async () => {
     await store.create(DETAILS, PASSWORD, false);
     addSeminar("Robotics Lab");
