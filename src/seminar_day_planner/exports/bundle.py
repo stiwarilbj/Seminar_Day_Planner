@@ -180,6 +180,8 @@ def export_schedule_bundle(
             master_records.append(record)
 
         attendance_pdf_count = 0
+        # Compared in lowercase, because Windows and macOS ignore capital letters in file names.
+        used_paths: set[str] = set()
         for (period, session_id), rows in sorted(attendance_rows.items()):
             session_row = rows[0].seminar_session
             seminar = session_row.seminar
@@ -203,8 +205,9 @@ def export_schedule_bundle(
                     new_y="NEXT",
                 )
             attendance_path = period_root / f"{safe_filename(seminar.title)}.pdf"
-            if attendance_path.exists():
+            while str(attendance_path).lower() in used_paths:
                 attendance_path = attendance_path.with_stem(f"{attendance_path.stem}_{session_id}")
+            used_paths.add(str(attendance_path).lower())
             pdf.output(str(attendance_path))
             attendance_pdf_count += 1
 
