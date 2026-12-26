@@ -1,0 +1,18 @@
+# Opens a pull request when a package the website uses has an update. The tests run on each one.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /website
+    schedule:
+      interval: weekly
+    groups:
+      development:
+        dependency-type: development
+    ignore:
+      # The solver changes results if it changes behavior. Update it by hand and compare.
+      - dependency-name: highs
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

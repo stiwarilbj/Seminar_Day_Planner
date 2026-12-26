@@ -1,0 +1,36 @@
+{
+  "name": "seminar-day-planner-website",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The Seminar Day Planner as a website. Everything runs in the visitor's browser.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview --base /Seminar_Day_Planner/ --port 4173 --strictPort",
+    "test": "vitest run",
+    "e2e": "playwright test --project chromium",
+    "e2e:all": "playwright test",
+    "lint": "biome check ."
+  },
+  "dependencies": {
+    "@mdi/js": "7.4.47",
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "fflate": "0.8.4",
+    "highs": "1.16.1",
+    "preact": "11.3.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@biomejs/biome": "2.6.12",
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.20.8",
+    "@xmldom/xmldom": "0.9.12",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

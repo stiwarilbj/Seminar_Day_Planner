@@ -12,6 +12,7 @@ src/seminar_day_planner/
 
 demo/            Fictional files used by --demo, and the demo walkthrough
 templates/       Blank files for schools to fill in
+website/         The online version. See docs/website.md
 runtime/         Database and exports. Ignored by Git
 ```
 
