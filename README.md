@@ -2,6 +2,10 @@
 
 Students rank the seminars they want. This app gives each student three seminars and one lunch, fits everyone into the rooms, and makes the PDFs. It runs on your computer, and student data stays there.
 
+## Use it online
+
+Open **<https://stiwarilbj.github.io/Seminar_Day_Planner/>**. There is nothing to install. It does the same job as the app below, and student data never leaves your browser. The [website guide](docs/website.md) covers privacy, how it differs from the app, and how to publish it.
+
 ## Install
 
 You need [Python 3.11 to 3.14](https://www.python.org/downloads/).
@@ -46,4 +50,6 @@ Nothing needs to be copied into the project folder.
 
 - [School guide](docs/school-guide.md): form questions, late responses, the built-in student form, and fixes for common problems
 - [Import formats](docs/data-import-guide.md): accepted columns and file types
-- [Architecture](docs/architecture.md): how the code works, for developers
+- [Website](docs/website.md): the online version, its privacy, and how to work on it
+- [Website database](docs/website-database.md): its tables, and why they are fully normalized
+- [Architecture](docs/architecture.md): how the desktop app's code works, for developers
