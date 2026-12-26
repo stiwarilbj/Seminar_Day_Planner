@@ -1,52 +1,58 @@
 /** Checks every page against WCAG 2.2 A and AA with axe, and the parts axe cannot see by hand. */
 
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { generateSchedule, importFile, openDemo, openPage } from "./helpers";
 
-async function expectAccessible(page: Page, name: string): Promise<void> {
+/** Waits for the content first, or the check could run on a blank page or the one before. */
+async function expectAccessible(content: Locator): Promise<void> {
+  await expect(content).toBeVisible();
+  const page = content.page();
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
     .analyze();
   const problems = violations.map(
     ({ id, nodes }) => `${id}: ${nodes.map((node) => node.target).join(" / ")}`,
   );
-  expect(problems, name).toEqual([]);
+  expect(problems, String(content)).toEqual([]);
 }
+
+const pageTitled = (page: Page, name: string) => page.getByRole("heading", { level: 1, name });
+const dialogTitled = (page: Page, name: string) => page.getByRole("dialog", { name });
 
 test("the public pages are accessible", async ({ page }) => {
   await page.goto("./");
-  await expectAccessible(page, "Start");
+  await expectAccessible(pageTitled(page, "Plan a fair Seminar Day"));
   await page.getByRole("button", { name: "Open a backup" }).click();
-  await expectAccessible(page, "Open a backup");
+  await expectAccessible(dialogTitled(page, "Open a backup"));
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(page.getByRole("button", { name: "Open a backup" })).toBeFocused();
   await page.getByRole("link", { name: "Privacy" }).click();
-  await expectAccessible(page, "Privacy");
+  await expectAccessible(pageTitled(page, "Privacy"));
 });
 
 test("the staff pages and the student form are accessible", async ({ page }) => {
   await openDemo(page);
-  await expectAccessible(page, "Overview");
+  await expectAccessible(pageTitled(page, "Seminar Day at a glance"));
   await openPage(page, "Data imports");
   await importFile(page, "demo/form_responses.csv");
-  await expectAccessible(page, "Data imports");
+  await expectAccessible(pageTitled(page, "Bring in your data"));
   await openPage(page, "Seminars");
   await page.getByRole("button", { name: "Add seminar" }).click();
-  await expectAccessible(page, "Add seminar");
+  await expectAccessible(dialogTitled(page, "Add seminar"));
   await page.keyboard.press("Escape");
   await openPage(page, "Schedule builder");
-  await expectAccessible(page, "Schedule builder");
+  await expectAccessible(pageTitled(page, "Build the seminar schedule"));
   await generateSchedule(page);
-  await expectAccessible(page, "Results");
+  await expectAccessible(pageTitled(page, "Schedule results"));
   await openPage(page, "Settings");
-  await expectAccessible(page, "Settings");
+  await expectAccessible(pageTitled(page, "Settings"));
   await openPage(page, "Overview");
   await page.getByRole("link", { name: "Open student form" }).click();
-  await expectAccessible(page, "Student form");
+  await expectAccessible(pageTitled(page, "Choose your Seminar Day sessions"));
   await page.getByRole("link", { name: "Staff sign in" }).click();
-  await expectAccessible(page, "Staff sign in");
+  await expectAccessible(pageTitled(page, "Staff sign in"));
 });
 
 test("a keyboard is enough to move around", async ({ page }) => {
